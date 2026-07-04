@@ -1,0 +1,5 @@
+OPEN = "open"
+INVESTIGATING = "investigating"
+FIXED = "fixed"
+REPLAYED = "replayed"
+IGNORED = "ignored"
