@@ -1,0 +1,4 @@
+name: inventory-service
+owner_team: inventory
+service_tier: tier-1
+description: Produces inventory reservation events.

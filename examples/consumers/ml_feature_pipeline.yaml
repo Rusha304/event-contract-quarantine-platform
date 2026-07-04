@@ -1,0 +1,19 @@
+name: ML-feature-pipeline
+owner_team: ml-platform
+criticality: high
+description: Builds ML features.
+consumed_events:
+- event_type: order_created
+- event_type: payment_completed
+- event_type: user_registered
+required_fields:
+  order_created:
+  - user_id
+  - amount
+  - currency
+  payment_completed:
+  - amount
+  - status
+  user_registered:
+  - email
+  - country

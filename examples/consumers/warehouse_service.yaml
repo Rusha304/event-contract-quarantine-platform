@@ -1,0 +1,14 @@
+name: warehouse-service
+owner_team: operations
+criticality: high
+description: Coordinates warehouse tasks.
+consumed_events:
+- event_type: inventory_reserved
+- event_type: order_created
+required_fields:
+  inventory_reserved:
+  - sku
+  - quantity
+  order_created:
+  - order_id
+  - items

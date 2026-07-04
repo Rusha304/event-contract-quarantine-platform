@@ -1,0 +1,5 @@
+events:
+- producer: payment-service
+  file: examples/events/invalid/payment_completed_invalid_status.json
+- producer: payment-service
+  file: examples/events/invalid/payment_completed_amount_negative.json

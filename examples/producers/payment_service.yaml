@@ -1,0 +1,4 @@
+name: payment-service
+owner_team: payments
+service_tier: tier-1
+description: Produces payment settlement events.

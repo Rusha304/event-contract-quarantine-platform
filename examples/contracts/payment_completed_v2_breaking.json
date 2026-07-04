@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Breaking payment completion event.",
+  "x-event-type": "payment_completed",
+  "x-version": "2.0",
+  "x-owner-team": "payments",
+  "x-compatibility-mode": "backward",
+  "x-status": "active",
+  "x-documentation": "Contract for payment_completed version 2.0.",
+  "x-example-valid-payload": {
+    "event_type": "payment_completed",
+    "event_version": "2.0",
+    "payment_id": 123,
+    "order_id": "ord_123",
+    "status": "completed",
+    "amount": 149.99,
+    "currency": "USD",
+    "processed_at": "2026-07-03T12:01:00Z"
+  },
+  "x-example-invalid-payload": {
+    "event_type": "payment_completed",
+    "event_version": "1.0",
+    "payment_id": "pay_123",
+    "order_id": "ord_123",
+    "status": "done",
+    "amount": 149.99,
+    "currency": "USD",
+    "processed_at": "2026-07-03T12:01:00Z"
+  },
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "const": "payment_completed"
+    },
+    "event_version": {
+      "type": "string",
+      "const": "2.0"
+    },
+    "payment_id": {
+      "type": "integer"
+    },
+    "order_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "settled"
+      ]
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 10
+    },
+    "currency": {
+      "type": "string",
+      "enum": [
+        "USD"
+      ]
+    },
+    "processed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "event_type",
+    "event_version",
+    "payment_id",
+    "order_id",
+    "status",
+    "amount",
+    "currency",
+    "processed_at"
+  ],
+  "additionalProperties": false
+}

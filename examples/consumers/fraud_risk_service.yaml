@@ -1,0 +1,15 @@
+name: fraud-risk-service
+owner_team: risk
+criticality: critical
+description: Scores risky orders.
+consumed_events:
+- event_type: order_created
+- event_type: payment_completed
+required_fields:
+  order_created:
+  - user_id
+  - amount
+  payment_completed:
+  - payment_id
+  - amount
+  - status

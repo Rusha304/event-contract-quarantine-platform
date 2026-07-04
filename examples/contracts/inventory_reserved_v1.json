@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Inventory reservation event.",
+  "x-event-type": "inventory_reserved",
+  "x-version": "1.0",
+  "x-owner-team": "inventory",
+  "x-compatibility-mode": "backward",
+  "x-status": "active",
+  "x-documentation": "Contract for inventory_reserved version 1.0.",
+  "x-example-valid-payload": {
+    "event_type": "inventory_reserved",
+    "event_version": "1.0",
+    "reservation_id": "res_123",
+    "order_id": "ord_123",
+    "sku": "sku_1",
+    "quantity": 2,
+    "reserved_at": "2026-07-03T12:03:00Z"
+  },
+  "x-example-invalid-payload": {
+    "event_type": "inventory_reserved",
+    "event_version": "1.0",
+    "reservation_id": "res_123",
+    "order_id": "ord_123",
+    "quantity": 2,
+    "reserved_at": "2026-07-03T12:03:00Z"
+  },
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "const": "inventory_reserved"
+    },
+    "event_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "reservation_id": {
+      "type": "string"
+    },
+    "order_id": {
+      "type": "string"
+    },
+    "sku": {
+      "type": "string"
+    },
+    "quantity": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reserved_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "event_type",
+    "event_version",
+    "reservation_id",
+    "order_id",
+    "sku",
+    "quantity",
+    "reserved_at"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Breaking order schema.",
+  "x-event-type": "order_created",
+  "x-version": "2.0",
+  "x-owner-team": "orders",
+  "x-compatibility-mode": "backward",
+  "x-status": "active",
+  "x-documentation": "Contract for order_created version 2.0.",
+  "x-example-valid-payload": {
+    "event_type": "order_created",
+    "event_version": "2.0",
+    "order_id": "ord_1234567890",
+    "customer_id": "cust_123",
+    "amount": "149.99",
+    "currency": "USD",
+    "created_at": "2026-07-03T12:00:00Z"
+  },
+  "x-example-invalid-payload": {
+    "event_type": "order_created",
+    "event_version": "1.0",
+    "order_id": "ord_123",
+    "user_id": "user_456",
+    "amount": "149.99 dollars",
+    "currency": "USD",
+    "created_at": "2026-07-03T12:00:00Z",
+    "items": [
+      {
+        "sku": "sku_1",
+        "quantity": 2
+      }
+    ]
+  },
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "const": "order_created"
+    },
+    "event_version": {
+      "type": "string",
+      "const": "2.0"
+    },
+    "order_id": {
+      "type": "string",
+      "minLength": 12
+    },
+    "customer_id": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "string"
+    },
+    "currency": {
+      "type": "string",
+      "enum": [
+        "USD",
+        "EUR"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "event_type",
+    "event_version",
+    "order_id",
+    "customer_id",
+    "amount",
+    "currency",
+    "created_at"
+  ],
+  "additionalProperties": false
+}

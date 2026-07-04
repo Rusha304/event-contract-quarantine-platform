@@ -1,0 +1,14 @@
+{
+  "title": "Quarantine Summary Report",
+  "generated_at": "2026-07-04T00:54:20Z",
+  "summary": {
+    "total_quarantined_events": 5,
+    "highest_risk_producer": "order-service",
+    "most_common_failure": "wrong_type on amount"
+  },
+  "recommended_actions": [
+    "Fix producer serialization for order_created.amount.",
+    "Replay corrected quarantined events only after revalidation passes.",
+    "Notify affected downstream teams before activating breaking schema changes."
+  ]
+}

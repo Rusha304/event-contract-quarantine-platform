@@ -1,0 +1,5 @@
+events:
+- producer: order-service
+  file: examples/events/invalid/order_created_amount_string.json
+- producer: order-service
+  file: examples/events/invalid/order_created_missing_user_id.json

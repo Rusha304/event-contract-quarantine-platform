@@ -1,0 +1,10 @@
+{
+  "event_type": "payment_completed",
+  "event_version": "1.0",
+  "payment_id": "pay_123",
+  "order_id": "ord_123",
+  "status": "completed",
+  "amount": -9.99,
+  "currency": "USD",
+  "processed_at": "2026-07-03T12:01:00Z"
+}

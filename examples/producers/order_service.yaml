@@ -1,0 +1,4 @@
+name: order-service
+owner_team: orders
+service_tier: tier-1
+description: Produces order lifecycle events.

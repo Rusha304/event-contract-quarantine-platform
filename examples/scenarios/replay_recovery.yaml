@@ -1,0 +1,5 @@
+events:
+- producer: inventory-service
+  file: examples/events/invalid/inventory_reserved_missing_sku.json
+- producer: inventory-service
+  file: examples/events/valid/inventory_reserved_valid.json

@@ -1,0 +1,14 @@
+name: finance-reporting-service
+owner_team: finance
+criticality: critical
+description: Builds finance reports.
+consumed_events:
+- event_type: payment_completed
+- event_type: refund_issued
+required_fields:
+  payment_completed:
+  - amount
+  - currency
+  refund_issued:
+  - amount
+  - currency

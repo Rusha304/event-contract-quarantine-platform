@@ -1,0 +1,4 @@
+name: user-service
+owner_team: identity
+service_tier: tier-1
+description: Produces user identity events.

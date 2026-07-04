@@ -1,0 +1,13 @@
+name: notification-service
+owner_team: engagement
+criticality: medium
+description: Sends notifications.
+consumed_events:
+- event_type: user_registered
+- event_type: order_created
+required_fields:
+  user_registered:
+  - email
+  order_created:
+  - order_id
+  - user_id

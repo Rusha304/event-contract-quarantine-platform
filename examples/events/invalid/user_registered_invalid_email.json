@@ -1,0 +1,8 @@
+{
+  "event_type": "user_registered",
+  "event_version": "1.0",
+  "user_id": "user_123",
+  "email": "not-an-email",
+  "country": "US",
+  "registered_at": "2026-07-03T12:05:00Z"
+}

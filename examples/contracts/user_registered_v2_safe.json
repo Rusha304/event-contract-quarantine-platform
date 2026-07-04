@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "User registered event with optional marketing preference.",
+  "x-event-type": "user_registered",
+  "x-version": "2.0",
+  "x-owner-team": "identity",
+  "x-compatibility-mode": "backward",
+  "x-status": "active",
+  "x-documentation": "Contract for user_registered version 2.0.",
+  "x-example-valid-payload": {
+    "event_type": "user_registered",
+    "event_version": "2.0",
+    "user_id": "user_123",
+    "email": "user@example.com",
+    "country": "US",
+    "registered_at": "2026-07-03T12:05:00Z",
+    "marketing_opt_in": true
+  },
+  "x-example-invalid-payload": {
+    "event_type": "user_registered",
+    "event_version": "1.0",
+    "user_id": "user_123",
+    "email": "not-an-email",
+    "country": "US",
+    "registered_at": "2026-07-03T12:05:00Z"
+  },
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "const": "user_registered"
+    },
+    "event_version": {
+      "type": "string",
+      "const": "2.0"
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "country": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2
+    },
+    "marketing_opt_in": {
+      "type": "boolean"
+    },
+    "registered_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "event_type",
+    "event_version",
+    "user_id",
+    "email",
+    "country",
+    "registered_at"
+  ],
+  "additionalProperties": false
+}

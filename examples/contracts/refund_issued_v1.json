@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Refund issued event.",
+  "x-event-type": "refund_issued",
+  "x-version": "1.0",
+  "x-owner-team": "payments",
+  "x-compatibility-mode": "backward",
+  "x-status": "active",
+  "x-documentation": "Contract for refund_issued version 1.0.",
+  "x-example-valid-payload": {
+    "event_type": "refund_issued",
+    "event_version": "1.0",
+    "refund_id": "ref_123",
+    "payment_id": "pay_123",
+    "amount": 49.99,
+    "currency": "USD",
+    "issued_at": "2026-07-03T12:08:00Z"
+  },
+  "x-example-invalid-payload": {
+    "event_type": "refund_issued",
+    "event_version": "1.0",
+    "refund_id": "ref_123",
+    "payment_id": "pay_123",
+    "amount": -10,
+    "currency": "USD",
+    "issued_at": "2026-07-03T12:08:00Z"
+  },
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "const": "refund_issued"
+    },
+    "event_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "refund_id": {
+      "type": "string"
+    },
+    "payment_id": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "enum": [
+        "USD",
+        "EUR"
+      ]
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "event_type",
+    "event_version",
+    "refund_id",
+    "payment_id",
+    "amount",
+    "currency",
+    "issued_at"
+  ],
+  "additionalProperties": false
+}

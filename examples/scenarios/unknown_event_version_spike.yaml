@@ -1,0 +1,7 @@
+events:
+- producer: order-service
+  file: examples/events/invalid/unknown_event_version.json
+- producer: order-service
+  file: examples/events/invalid/unknown_event_version.json
+- producer: order-service
+  file: examples/events/invalid/unknown_event_version.json

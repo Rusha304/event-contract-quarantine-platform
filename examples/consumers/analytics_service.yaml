@@ -1,0 +1,19 @@
+name: analytics-service
+owner_team: data-platform
+criticality: high
+description: Builds dashboards.
+consumed_events:
+- event_type: order_created
+- event_type: payment_completed
+- event_type: user_registered
+required_fields:
+  order_created:
+  - order_id
+  - amount
+  - currency
+  payment_completed:
+  - payment_id
+  - status
+  user_registered:
+  - user_id
+  - email

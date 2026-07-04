@@ -1,0 +1,7 @@
+events:
+- producer: order-service
+  file: examples/events/valid/order_created_valid.json
+- producer: payment-service
+  file: examples/events/valid/payment_completed_valid.json
+- producer: user-service
+  file: examples/events/valid/user_registered_valid.json
