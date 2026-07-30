@@ -12,21 +12,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Install backend dependencies
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install -e '.[dev]'
+          .venv/bin/pip install mypy
+
       - name: Generate sample data
         run: .venv/bin/python scripts/generate_sample_data.py
-      - name: Ruff
+
+      - name: Ruff lint
         run: .venv/bin/ruff check backend scripts tests
-      - name: Backend tests
+
+      - name: Mypy type check
+        run: .venv/bin/mypy backend/event_guardian --ignore-missing-imports
+
+      - name: Backend tests with coverage (testcontainers)
         env:
           PYTHONPATH: backend:.
-          DATABASE_URL: sqlite+aiosqlite:///./ci_event_guardian.db
+          USE_TESTCONTAINERS: "1"
           REPORTS_DIR: ci_reports
-        run: .venv/bin/pytest tests/backend -q
+        run: >
+          .venv/bin/pytest tests/backend -q
+          --cov=event_guardian
+          --cov-fail-under=80
+          --cov-report=term-missing
 
   frontend:
     runs-on: ubuntu-latest
@@ -40,9 +52,36 @@ jobs:
           node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
+
       - name: Install frontend dependencies
         run: npm install
+
       - name: Frontend tests
         run: npm run test -- --run
+
       - name: Frontend build
         run: npm run build
+
+  gateway-go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gateway-go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: gateway-go/go.sum
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go test
+        run: go test ./... -v -count=1
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: gateway-go
+        continue-on-error: true
