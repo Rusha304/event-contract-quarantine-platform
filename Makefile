@@ -78,5 +78,8 @@ generate-reports:
 aws-health:
 	$(PY) -m event_guardian.cli aws inspect-health
 
+chaos-pod-kill:
+	bash scripts/chaos/pod_kill_mid_replay.sh
+
 clean:
 	rm -rf .venv .pytest_cache .ruff_cache htmlcov coverage backend/.coverage frontend/node_modules frontend/dist frontend/coverage reports/generated
