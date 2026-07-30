@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from event_guardian.utils.time import utc_now
@@ -106,7 +106,34 @@ class QuarantinedEvent(Base):
     replayed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sqs_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     redpanda_topic: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    kafka_topic: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    kafka_partition: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kafka_offset: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    contract_version_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class EventLineage(Base):
+    __tablename__ = "event_lineage"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(255), index=True)
+    event_version: Mapped[str] = mapped_column(String(50))
+    producer: Mapped[str] = mapped_column(String(255), index=True)
+    kafka_topic: Mapped[str] = mapped_column(String(255), index=True)
+    kafka_partition: Mapped[int] = mapped_column(Integer)
+    kafka_offset: Mapped[int] = mapped_column(BigInteger)
+    contract_version_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    validation_result_id: Mapped[str | None] = mapped_column(
+        ForeignKey("validation_results.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
+    quarantined_event_id: Mapped[str | None] = mapped_column(
+        ForeignKey("quarantined_events.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
+    outcome: Mapped[str] = mapped_column(String(50), index=True)
+    routed_to: Mapped[str] = mapped_column(String(255), default="")
+    raw_payload_json: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class ReplayJob(Base, TimestampMixin):

@@ -28,6 +28,19 @@ class Repository:
         )
         return await self.session.scalar(stmt)
 
+    async def get_active_contract_version(self, event_type: str) -> models.ContractVersion | None:
+        stmt = (
+            select(models.ContractVersion)
+            .join(models.EventContract, models.ContractVersion.contract_id == models.EventContract.id)
+            .where(
+                models.EventContract.event_type == event_type,
+                models.ContractVersion.status == "active",
+            )
+            .order_by(desc(models.ContractVersion.created_at))
+            .limit(1)
+        )
+        return await self.session.scalar(stmt)
+
     async def get_contract_version(self, event_type: str, version: str) -> tuple[models.EventContract, models.ContractVersion] | None:
         stmt = (
             select(models.ContractVersion, models.EventContract)
@@ -102,6 +115,7 @@ class Repository:
             documentation=documentation,
         )
         self.session.add(version_model)
+        contract.versions.append(version_model)
         contract.updated_at = utc_now()
         await self.session.commit()
         await self.session.refresh(version_model)
@@ -188,6 +202,26 @@ class Repository:
         await self.session.commit()
         await self.session.refresh(item)
         return item
+
+    async def find_replay_job_by_quarantine_and_payload(
+        self,
+        quarantine_id: str,
+        corrected_payload_json: dict[str, Any],
+    ) -> models.ReplayJob | None:
+        """DB fallback for idempotency: find an existing replay job with matching quarantine + payload."""
+        stmt = (
+            select(models.ReplayJob)
+            .where(
+                models.ReplayJob.quarantine_id == quarantine_id,
+                models.ReplayJob.status == "replayed",
+            )
+            .order_by(desc(models.ReplayJob.created_at))
+        )
+        jobs = (await self.session.scalars(stmt)).all()
+        for job in jobs:
+            if job.corrected_payload_json == corrected_payload_json:
+                return job
+        return None
 
     async def create_audit_log(self, payload: dict[str, Any]) -> models.AuditLog:
         item = models.AuditLog(id=new_id("adt"), **payload)

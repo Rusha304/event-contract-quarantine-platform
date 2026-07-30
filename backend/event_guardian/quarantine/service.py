@@ -139,6 +139,7 @@ class EventProcessingService:
         else:
             self.metrics.publish_metric("EventsInvalid", 1, base_dimensions)
             self.metrics.publish_metric("EventsQuarantined", 1, base_dimensions)
+            self.metrics.publish_metric("ProducerErrors", 1, base_dimensions)
 
         results = [
             row
