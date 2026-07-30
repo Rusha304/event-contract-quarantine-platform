@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ecg.fullname" . }}-config
+  labels:
+    {{- include "ecg.labels" . | nindent 4 }}
+data:
+  APP_ENV: "production"
+  DATABASE_HOST: {{ .Values.postgres.host | default "localhost" | quote }}
+  DATABASE_PORT: {{ .Values.postgres.port | default 5432 | quote }}
+  DATABASE_NAME: {{ .Values.postgres.database | default "event_guardian" | quote }}
+  {{- if .Values.redis.enabled }}
+  REDIS_URL: "redis://{{ include "ecg.fullname" . }}-redis:{{ .Values.redis.service.port }}/0"
+  {{- end }}
+  REDPANDA_BOOTSTRAP_SERVERS: {{ .Values.kafka.bootstrapServers | default "redpanda:9092" | quote }}
+  KAFKA_CONSUME_TOPIC: {{ .Values.kafka.consumeTopic | default "events.raw" | quote }}
+  KAFKA_CONSUMER_GROUP: {{ .Values.kafka.consumerGroup | default "gateway-go" | quote }}
+  KAFKA_VALID_TOPIC_PREFIX: {{ .Values.kafka.validTopicPrefix | default "events.valid." | quote }}
+  GATEWAY_HEALTH_PORT: {{ .Values.gateway.service.port | default 8081 | quote }}
+  SCHEMA_REFRESH_INTERVAL: {{ .Values.gateway.schemaRefreshInterval | default "30s" | quote }}
+  METRIC_FLUSH_INTERVAL: {{ .Values.gateway.metricFlushInterval | default "60s" | quote }}
+  LOG_LEVEL: {{ .Values.gateway.logLevel | default "info" | quote }}
