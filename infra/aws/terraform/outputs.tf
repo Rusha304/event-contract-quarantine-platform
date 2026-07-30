@@ -17,3 +17,13 @@ output "replay_dlq_url" {
 output "iam_policy_arn" {
   value = aws_iam_policy.event_guardian_access.arn
 }
+
+output "rds_endpoint" {
+  description = "Connection endpoint for the RDS PostgreSQL instance."
+  value       = aws_db_instance.event_guardian.endpoint
+}
+
+output "rds_db_name" {
+  description = "Database name on the RDS instance."
+  value       = aws_db_instance.event_guardian.db_name
+}

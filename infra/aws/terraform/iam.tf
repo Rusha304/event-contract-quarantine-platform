@@ -35,11 +35,22 @@ data "aws_iam_policy_document" "event_guardian_access" {
     actions = [
       "cloudwatch:PutMetricData",
       "cloudwatch:ListMetrics",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "AllowCloudWatchLogs"
+    effect = "Allow"
+    actions = [
       "logs:CreateLogStream",
       "logs:PutLogEvents",
       "logs:DescribeLogStreams",
     ]
-    resources = ["*"]
+    resources = [
+      aws_cloudwatch_log_group.event_guardian.arn,
+      "${aws_cloudwatch_log_group.event_guardian.arn}:*",
+    ]
   }
 }
 
