@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,11 +10,23 @@ from event_guardian.aws.cloudwatch_metrics import CloudWatchMetricsPublisher
 from event_guardian.aws.sqs_quarantine import SQSService
 from event_guardian.contracts.registry import ContractRegistryService
 from event_guardian.quarantine.status import FIXED, REPLAYED
+from event_guardian.redis_client import redis_get_safe, redis_set_safe
 from event_guardian.storage.repository import Repository
 from event_guardian.streaming.publisher import RedpandaPublisher
 from event_guardian.streaming.topics import replay_topic_name, valid_topic_name
 from event_guardian.utils.time import utc_now
 from event_guardian.validation.engine import ValidationEngine
+
+DEDUP_TTL_SECONDS = 60 * 60 * 24  # 24 hours
+
+
+def _payload_hash(payload: dict[str, Any]) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _dedup_key(quarantine_id: str, payload_hash: str) -> str:
+    return f"replay:dedup:{quarantine_id}:{payload_hash}"
 
 
 class ReplayService:
@@ -25,47 +39,104 @@ class ReplayService:
         self.sqs = SQSService()
         self.metrics = CloudWatchMetricsPublisher()
 
-    async def revalidate(self, quarantine_id: str, corrected_payload: dict[str, Any]) -> dict[str, Any]:
+    async def revalidate(
+        self, quarantine_id: str, corrected_payload: dict[str, Any]
+    ) -> dict[str, Any]:
         item = await self.repository.get_quarantined_event(quarantine_id)
         if not item:
             raise ValueError("Quarantine record not found")
-        lookup = await self.registry.lookup(item.event_type, item.event_version)
+
+        lookup = await self.registry.lookup_current_active(item.event_type)
+        current_version = lookup.version.version if lookup and lookup.version else item.event_version
+
         outcome = self.validator.validate_contract_payload(
             lookup_result=lookup,
             event_type=item.event_type,
-            event_version=item.event_version,
+            event_version=current_version,
             payload=corrected_payload,
         )
+
         item.corrected_payload_json = corrected_payload
         if outcome.valid:
             item.status = FIXED
             item.resolved_at = utc_now()
         await self.repository.update_quarantine(item)
+
         return {
             "quarantine_id": quarantine_id,
             "valid": outcome.valid,
             "validation_errors": [error.model_dump() for error in outcome.validation_errors],
             "severity": outcome.severity,
+            "validated_against_version": current_version,
         }
 
-    async def replay(self, quarantine_id: str, corrected_payload: dict[str, Any]) -> dict[str, Any]:
+    async def _check_idempotent(
+        self, quarantine_id: str, corrected_payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Return the previous replay result if this is a duplicate, else None."""
+        ph = _payload_hash(corrected_payload)
+        key = _dedup_key(quarantine_id, ph)
+
+        cached = await redis_get_safe(key)
+        if cached is not None:
+            result = json.loads(cached)
+            result["idempotent"] = True
+            return result
+
+        existing_job = await self.repository.find_replay_job_by_quarantine_and_payload(
+            quarantine_id, corrected_payload
+        )
+        if existing_job is not None:
+            result = {
+                "quarantine_id": quarantine_id,
+                "replay_job_id": existing_job.id,
+                "sqs_message_id": None,
+                "status": REPLAYED,
+                "idempotent": True,
+                "idempotency_key": key,
+            }
+            await redis_set_safe(key, DEDUP_TTL_SECONDS, json.dumps(result))
+            return result
+
+        return None
+
+    async def replay(
+        self, quarantine_id: str, corrected_payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        dup = await self._check_idempotent(quarantine_id, corrected_payload)
+        if dup is not None:
+            return dup
+
         validation = await self.revalidate(quarantine_id, corrected_payload)
         if not validation["valid"]:
             raise ValueError("Corrected payload is still invalid and cannot be replayed.")
+
         item = await self.repository.get_quarantined_event(quarantine_id)
         if item is None:
             raise ValueError("Quarantine record not found")
+
+        current_version = validation["validated_against_version"]
+
         payload = {
             "event_type": item.event_type,
-            "event_version": item.event_version,
+            "event_version": current_version,
             "producer": item.producer,
             "payload": corrected_payload,
         }
         await self.publisher.publish(valid_topic_name(item.event_type), payload)
-        replay_message_id = self.sqs.send_replay_event({"quarantine_id": quarantine_id, "event_type": item.event_type, "producer": item.producer})
+
+        replay_message_id = self.sqs.send_replay_event(
+            {
+                "quarantine_id": quarantine_id,
+                "event_type": item.event_type,
+                "producer": item.producer,
+            }
+        )
+
         item.status = REPLAYED
         item.replayed_at = utc_now()
         await self.repository.update_quarantine(item)
+
         replay_job = await self.repository.create_replay_job(
             {
                 "quarantine_id": quarantine_id,
@@ -76,6 +147,7 @@ class ReplayService:
                 "error_message": None,
             }
         )
+
         await self.repository.create_audit_log(
             {
                 "actor": "system",
@@ -86,5 +158,28 @@ class ReplayService:
                 "after_json": {"status": REPLAYED},
             }
         )
-        self.metrics.publish_metric("EventsReplayed", 1, {"Environment": "local", "EventType": item.event_type, "Producer": item.producer})
-        return {"quarantine_id": quarantine_id, "replay_job_id": replay_job.id, "sqs_message_id": replay_message_id, "status": REPLAYED}
+
+        self.metrics.publish_metric(
+            "EventsReplayed",
+            1,
+            {
+                "Environment": "local",
+                "EventType": item.event_type,
+                "Producer": item.producer,
+            },
+        )
+
+        ph = _payload_hash(corrected_payload)
+        key = _dedup_key(quarantine_id, ph)
+
+        result: dict[str, Any] = {
+            "quarantine_id": quarantine_id,
+            "replay_job_id": replay_job.id,
+            "sqs_message_id": replay_message_id,
+            "status": REPLAYED,
+            "idempotent": False,
+            "idempotency_key": key,
+        }
+
+        await redis_set_safe(key, DEDUP_TTL_SECONDS, json.dumps(result))
+        return result

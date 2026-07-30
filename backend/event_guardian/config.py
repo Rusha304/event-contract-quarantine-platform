@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     ollama_model: str = Field(default="llama3.1", alias="OLLAMA_MODEL")
     llm_provider: str = Field(default="local", alias="LLM_PROVIDER")
 
+    redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
+
     validation_batch_size: int = Field(default=100, alias="VALIDATION_BATCH_SIZE")
     producer_quality_window_minutes: int = Field(default=60, alias="PRODUCER_QUALITY_WINDOW_MINUTES")
     anomaly_min_event_count: int = Field(default=20, alias="ANOMALY_MIN_EVENT_COUNT")

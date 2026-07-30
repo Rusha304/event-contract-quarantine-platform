@@ -61,6 +61,16 @@ services:
     ports:
       - "8080:8080"
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   localstack:
     image: localstack/localstack:3.6
     environment:
@@ -83,10 +93,35 @@ services:
     depends_on:
       - postgres
       - redpanda
+      - redis
       - localstack
     command: ["uvicorn", "event_guardian.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "8000:8000"
+
+  gateway-go:
+    build:
+      context: ./gateway-go
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://event_guardian:event_guardian@postgres:5432/event_guardian
+      REDPANDA_BOOTSTRAP_SERVERS: redpanda:9092
+      AWS_ENDPOINT_URL: http://localstack:4566
+      GATEWAY_HEALTH_PORT: "8081"
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      localstack:
+        condition: service_started
+    ports:
+      - "8081:8081"
 
   frontend:
     build:
