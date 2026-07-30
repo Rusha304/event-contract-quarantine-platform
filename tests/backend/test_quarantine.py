@@ -2,12 +2,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import fakeredis.aioredis
 import pytest
 from event_guardian.aws.sqs_quarantine import SQSService
 from event_guardian.cli import seed_data
 from event_guardian.contracts.schema_loader import load_schema_file
 from event_guardian.quarantine.replay import ReplayService
 from event_guardian.quarantine.service import EventProcessingService
+from event_guardian.redis_client import set_redis_client
+
+
+@pytest.fixture(autouse=True)
+async def _inject_fakeredis():
+    fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    set_redis_client(fake)
+    yield
+    await fake.aclose()
+    set_redis_client(None)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio

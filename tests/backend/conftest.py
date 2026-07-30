@@ -1,12 +1,44 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./tests_event_guardian.db")
+# Prefer testcontainers when USE_TESTCONTAINERS=1 (CI sets this).
+_use_testcontainers = os.environ.get("USE_TESTCONTAINERS", "").lower() in {"1", "true", "yes"}
+
+
+if _use_testcontainers:
+    try:
+        from testcontainers.postgres import PostgresContainer
+        from testcontainers.redis import RedisContainer
+
+        _pg = PostgresContainer("postgres:16-alpine")
+        _pg.start()
+        _redis = RedisContainer("redis:7-alpine")
+        _redis.start()
+
+        # Convert sync URL to asyncpg for SQLAlchemy async engine.
+        sync_url = _pg.get_connection_url()
+        async_url = sync_url.replace("postgresql+psycopg2://", "postgresql+asyncpg://").replace(
+            "postgresql://", "postgresql+asyncpg://"
+        )
+        os.environ["DATABASE_URL"] = async_url
+        os.environ["REDIS_URL"] = (
+            f"redis://{_redis.get_container_host_ip()}:{_redis.get_exposed_port(6379)}/0"
+        )
+        _TESTCONTAINERS_STARTED = True
+    except Exception:
+        _TESTCONTAINERS_STARTED = False
+        os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./tests_event_guardian.db")
+else:
+    _TESTCONTAINERS_STARTED = False
+    os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./tests_event_guardian.db")
+
 os.environ.setdefault("REPORTS_DIR", "tests_reports")
 os.environ.setdefault("AWS_ENABLED", "true")
 os.environ.setdefault("AWS_LOCALSTACK", "true")
 os.environ.setdefault("AWS_ENDPOINT_URL", "http://localhost:4566")
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 
 import pytest
 from event_guardian.cli import seed_data
@@ -16,6 +48,15 @@ from event_guardian.storage.models import Base
 from httpx import ASGITransport, AsyncClient
 
 from scripts.generate_sample_data import main as generate_sample_data
+
+
+def pytest_sessionfinish(session, exitstatus) -> None:  # noqa: ARG001
+    if globals().get("_TESTCONTAINERS_STARTED"):
+        try:
+            _redis.stop()
+            _pg.stop()
+        except Exception:
+            pass
 
 
 @pytest.fixture(autouse=True)
