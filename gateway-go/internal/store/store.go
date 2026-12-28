@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -144,8 +142,8 @@ func (s *Store) InsertQuarantinedEvent(ctx context.Context, q QuarantinedEventRo
 			 raw_payload_json, validation_errors_json, severity, status,
 			 occurrence_count, first_seen_at, last_seen_at,
 			 kafka_topic, kafka_partition, kafka_offset,
-			 contract_version_id, redpanda_topic)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+			 contract_version_id, redpanda_topic, notes)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'')
 	`,
 		q.ID, q.ValidationResultID, q.EventType, q.EventVersion, q.Producer,
 		q.RawPayloadJSON, q.ValidationErrorsJSON, q.Severity, q.Status,
@@ -173,6 +171,8 @@ func (s *Store) InsertEventLineage(ctx context.Context, l EventLineageRow) error
 	return err
 }
 
+// WriteQuarantineBundle stores a rejected event, its validation result and its
+// lineage in one transaction. Writing the same event twice has no effect.
 func (s *Store) WriteQuarantineBundle(ctx context.Context, vr ValidationResultRow, qe QuarantinedEventRow, el EventLineageRow) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -186,6 +186,7 @@ func (s *Store) WriteQuarantineBundle(ctx context.Context, vr ValidationResultRo
 			 schema_version_id, validation_errors_json, validation_time_ms,
 			 routed_to, redpanda_topic, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+		ON CONFLICT (id) DO NOTHING
 	`,
 		vr.ID, vr.EventType, vr.EventVersion, vr.Producer, vr.Valid, vr.Severity,
 		vr.SchemaVersionID, vr.ValidationErrorsJSON, vr.ValidationTimeMs,
@@ -200,8 +201,9 @@ func (s *Store) WriteQuarantineBundle(ctx context.Context, vr ValidationResultRo
 			 raw_payload_json, validation_errors_json, severity, status,
 			 occurrence_count, first_seen_at, last_seen_at,
 			 kafka_topic, kafka_partition, kafka_offset,
-			 contract_version_id, redpanda_topic)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+			 contract_version_id, redpanda_topic, notes)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'')
+		ON CONFLICT (id) DO NOTHING
 	`,
 		qe.ID, qe.ValidationResultID, qe.EventType, qe.EventVersion, qe.Producer,
 		qe.RawPayloadJSON, qe.ValidationErrorsJSON, qe.Severity, qe.Status,
@@ -219,6 +221,7 @@ func (s *Store) WriteQuarantineBundle(ctx context.Context, vr ValidationResultRo
 			 contract_version_id, validation_result_id, quarantined_event_id,
 			 outcome, routed_to, raw_payload_json, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		ON CONFLICT (id) DO NOTHING
 	`,
 		el.ID, el.EventType, el.EventVersion, el.Producer,
 		el.KafkaTopic, el.KafkaPartition, el.KafkaOffset,
@@ -244,6 +247,7 @@ func (s *Store) WriteValidLineage(ctx context.Context, vr ValidationResultRow, e
 			 schema_version_id, validation_errors_json, validation_time_ms,
 			 routed_to, redpanda_topic, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+		ON CONFLICT (id) DO NOTHING
 	`,
 		vr.ID, vr.EventType, vr.EventVersion, vr.Producer, vr.Valid, vr.Severity,
 		vr.SchemaVersionID, vr.ValidationErrorsJSON, vr.ValidationTimeMs,
@@ -259,6 +263,7 @@ func (s *Store) WriteValidLineage(ctx context.Context, vr ValidationResultRow, e
 			 contract_version_id, validation_result_id, quarantined_event_id,
 			 outcome, routed_to, raw_payload_json, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		ON CONFLICT (id) DO NOTHING
 	`,
 		el.ID, el.EventType, el.EventVersion, el.Producer,
 		el.KafkaTopic, el.KafkaPartition, el.KafkaOffset,
@@ -269,12 +274,4 @@ func (s *Store) WriteValidLineage(ctx context.Context, vr ValidationResultRow, e
 	}
 
 	return tx.Commit(ctx)
-}
-
-func NewID(prefix string) string {
-	b := make([]byte, 6)
-	if _, err := rand.Read(b); err != nil {
-		panic(fmt.Sprintf("crypto/rand failed: %v", err))
-	}
-	return prefix + hex.EncodeToString(b)
 }

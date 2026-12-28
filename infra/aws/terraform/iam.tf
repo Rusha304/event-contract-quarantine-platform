@@ -20,7 +20,7 @@ data "aws_iam_policy_document" "event_guardian_access" {
       "sqs:SendMessage",
       "sqs:ReceiveMessage",
       "sqs:GetQueueAttributes",
-      "sqs:PurgeQueue",
+      "sqs:GetQueueUrl",
     ]
     resources = [
       aws_sqs_queue.quarantine.arn,

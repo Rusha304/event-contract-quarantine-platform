@@ -49,7 +49,9 @@ class EventProcessingService:
         )
         routed_to = valid_topic_name(event_type) if outcome.valid else quarantine_topic_name()
         if outcome.redpanda_topic:
-            await self.publisher.publish(outcome.redpanda_topic, payload)
+            # A valid event is only kept in Kafka, so the caller must hear about a
+            # failure. An invalid one is saved in Postgres below.
+            await self.publisher.publish(outcome.redpanda_topic, payload, required=outcome.valid)
 
         sqs_message_id = None
         quarantine_id = None

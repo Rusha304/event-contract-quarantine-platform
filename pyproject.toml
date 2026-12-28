@@ -72,6 +72,10 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "N", "ASYNC"]
 ignore = ["ASYNC240", "B008", "E501", "F402"]
 
+[tool.ruff.lint.per-file-ignores]
+# conftest must set environment variables before it imports the app.
+"tests/backend/conftest.py" = ["E402"]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"

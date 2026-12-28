@@ -1,0 +1,30 @@
+name: pod-kill test
+
+# Starts the platform on Kubernetes (kind), kills pods in the middle of ingest and
+# replay, and fails if any event is missing.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "backend/**"
+      - "gateway-go/**"
+      - "deploy/helm/**"
+      - "scripts/chaos/**"
+      - ".github/workflows/chaos.yml"
+
+jobs:
+  pod-kill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kill pods mid-replay and count events
+        run: make chaos-pod-kill
+
+      - name: Save the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pod-kill-log
+          path: chaos/results/pod_kill_mid_replay.log

@@ -32,6 +32,16 @@ class SQSService:
         self._fallback_path(queue_name).write_bytes(orjson.dumps(items))
 
     def ensure_queues(self) -> dict[str, str]:
+        """Return the queue URLs. Queues are created here only on LocalStack.
+
+        On real AWS, Terraform creates them and the app has no permission to.
+        """
+        if not self.settings.aws_localstack:
+            return {
+                "quarantine": self._queue_url(self.settings.aws_sqs_quarantine_queue_name),
+                "replay": self._queue_url(self.settings.aws_sqs_replay_queue_name),
+                "replay_dlq": self._queue_url(self.settings.aws_sqs_replay_dlq_name),
+            }
         dlq_url = self.client.create_queue(QueueName=self.settings.aws_sqs_replay_dlq_name)["QueueUrl"]
         dlq_arn = self.client.get_queue_attributes(QueueUrl=dlq_url, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
         quarantine_url = self.client.create_queue(QueueName=self.settings.aws_sqs_quarantine_queue_name)["QueueUrl"]

@@ -36,6 +36,21 @@ Events are quarantined when deterministic validation fails, including:
 - replay metrics are published
 - replay can optionally emit queue messages for downstream automation
 
+## Delivery Guarantee
+
+Events are delivered **at least once**: they are not lost, but one can arrive twice.
+
+- A replay is marked `replayed` only after Kafka confirms the event. If Kafka is
+  down, the API returns `503` and the event stays in quarantine.
+- The status, replay job, and audit log are saved in one database commit.
+- The Go gateway commits its Kafka offset only after the event is stored and routed.
+  After a crash, Kafka delivers the unfinished events again.
+- If a process dies between Kafka's confirmation and the database commit, the retry
+  sends the event again. Replays carry the same `event-id` header both times, so a
+  consumer can drop the repeat.
+
+`make chaos-pod-kill` tests this by killing pods and counting every event.
+
 ## Audit Trail
 
 Replay operations create audit records describing:

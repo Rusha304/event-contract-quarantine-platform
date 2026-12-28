@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
 
 # Prefer testcontainers when USE_TESTCONTAINERS=1 (CI sets this).
 _use_testcontainers = os.environ.get("USE_TESTCONTAINERS", "").lower() in {"1", "true", "yes"}
@@ -45,6 +44,7 @@ from event_guardian.cli import seed_data
 from event_guardian.main import app
 from event_guardian.storage.database import AsyncSessionLocal, engine
 from event_guardian.storage.models import Base
+from event_guardian.streaming import publisher as publisher_module
 from httpx import ASGITransport, AsyncClient
 
 from scripts.generate_sample_data import main as generate_sample_data
@@ -66,6 +66,37 @@ async def reset_db():
         await connection.run_sync(Base.metadata.drop_all)
         await connection.run_sync(Base.metadata.create_all)
     yield
+
+
+class FakeKafka:
+    """Stands in for AIOKafkaProducer. Set ``down = True`` to simulate an outage."""
+
+    def __init__(self) -> None:
+        self.down = False
+        self.sent: list[tuple[str, bytes, list | None]] = []
+
+    def __call__(self, **_kwargs):
+        return self
+
+    async def start(self) -> None:
+        if self.down:
+            raise ConnectionError("broker unavailable")
+
+    async def stop(self) -> None:
+        pass
+
+    async def send_and_wait(self, topic, value, headers=None) -> None:
+        self.sent.append((topic, value, headers))
+
+    def topic(self, name: str) -> list[tuple[str, bytes, list | None]]:
+        return [message for message in self.sent if message[0] == name]
+
+
+@pytest.fixture(autouse=True)
+def kafka(monkeypatch):
+    fake = FakeKafka()
+    monkeypatch.setattr(publisher_module, "AIOKafkaProducer", fake)
+    return fake
 
 
 @pytest.fixture

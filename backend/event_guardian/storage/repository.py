@@ -189,6 +189,29 @@ class Repository:
     async def get_quarantined_event(self, quarantine_id: str) -> models.QuarantinedEvent | None:
         return await self.session.scalar(select(models.QuarantinedEvent).where(models.QuarantinedEvent.id == quarantine_id))
 
+    async def lock_quarantined_event(self, quarantine_id: str) -> models.QuarantinedEvent | None:
+        """Load the row and lock it until the next commit, so replays run one at a time."""
+        stmt = (
+            select(models.QuarantinedEvent)
+            .where(models.QuarantinedEvent.id == quarantine_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return await self.session.scalar(stmt)
+
+    async def complete_replay(
+        self,
+        item: models.QuarantinedEvent,
+        replay_job: dict[str, Any],
+        audit_log: dict[str, Any],
+    ) -> models.ReplayJob:
+        """Save the status, replay job and audit log in one commit: all of them or none."""
+        job = models.ReplayJob(id=new_id("rpl"), **replay_job)
+        item.last_seen_at = utc_now()
+        self.session.add_all([item, job, models.AuditLog(id=new_id("adt"), **audit_log)])
+        await self.session.commit()
+        return job
+
     async def update_quarantine(self, item: models.QuarantinedEvent) -> models.QuarantinedEvent:
         item.last_seen_at = utc_now()
         self.session.add(item)

@@ -1,175 +1,120 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
 ###############################################################################
-# Chaos test: kill the gateway pod mid-replay and verify no event loss.
+# Kill pods while events are being ingested and replayed, then count the events.
 #
-# Prerequisites: kind, kubectl, helm (or kubectl apply), Docker running.
-#
-# Usage:
-#   bash scripts/chaos/pod_kill_mid_replay.sh
 #   make chaos-pod-kill
+#
+# Needs Docker, kind, kubectl and helm. It creates its own kind cluster and
+# deletes it at the end. Set KEEP_CLUSTER=1 to keep the cluster.
+#
+# Exit code 0 means that no event was lost. See scripts/chaos/event_check.py for
+# what is counted.
 ###############################################################################
+set -euo pipefail
+cd "$(dirname "$0")/../.."
 
-CLUSTER_NAME="${CHAOS_CLUSTER:-event-guardian-chaos}"
-NAMESPACE="${CHAOS_NAMESPACE:-default}"
-CHART_DIR="deploy/helm/event-contract-guardian"
-RELEASE_NAME="ecg-chaos"
-RESULTS_DIR="chaos/results"
-LOG_FILE="${RESULTS_DIR}/pod_kill_mid_replay.log"
-REPLAY_EVENT_COUNT="${REPLAY_EVENT_COUNT:-50}"
+CLUSTER="${CHAOS_CLUSTER:-event-guardian-chaos}"
+EVENTS="${EVENTS:-100}"
+CTX="kind-${CLUSTER}"
+LOG="chaos/results/pod_kill_mid_replay.log"
+DB="event_guardian@postgres:5432/event_guardian"
 
-log() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*" | tee -a "$LOG_FILE"; }
+mkdir -p "$(dirname "$LOG")"
+: > "$LOG"
+log() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*" | tee -a "$LOG"; }
+run() { log "\$ $*"; "$@" 2>&1 | tee -a "$LOG"; }
+k() { kubectl --context "$CTX" "$@"; }
+check_logs() { k logs event-check 2>/dev/null || true; }
+fail() { log "RESULT: FAIL - $*"; exit 1; }
 
-mkdir -p "$RESULTS_DIR"
-: > "$LOG_FILE"
+for tool in docker kind kubectl helm; do
+  command -v "$tool" > /dev/null || fail "$tool is not installed"
+done
+if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
+  fail "cluster $CLUSTER already exists. Remove it with: kind delete cluster --name $CLUSTER"
+fi
 
-log "=== Pod-Kill Mid-Replay Chaos Test ==="
-log "Cluster: ${CLUSTER_NAME}  Namespace: ${NAMESPACE}"
+log "Commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)$(git diff --quiet HEAD 2>/dev/null || echo ' plus uncommitted changes')"
 
-# ── 1. Ensure kind cluster exists ──────────────────────────────────────
-if kind get clusters 2>/dev/null | grep -q "^${CLUSTER_NAME}$"; then
-  log "Kind cluster '${CLUSTER_NAME}' already exists."
+# ── 1. Build the images and start everything ──────────────────────────────────
+run docker build -q -t event-contract-guardian/backend:chaos -f backend/Dockerfile .
+run docker build -q -t event-contract-guardian/gateway-go:chaos gateway-go
+
+cleanup() {
+  if [ "${KEEP_CLUSTER:-0}" != 1 ]; then
+    kind delete cluster --name "$CLUSTER" > /dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+run kind create cluster --name "$CLUSTER" --wait 120s
+run kind load docker-image --name "$CLUSTER" \
+  event-contract-guardian/backend:chaos event-contract-guardian/gateway-go:chaos
+
+run k apply -f scripts/chaos/deps.yaml
+run k rollout status deploy/postgres --timeout=240s
+run k rollout status deploy/redpanda --timeout=240s
+
+# The seed command creates the tables.
+run k run init-db --image=event-contract-guardian/backend:chaos --restart=Never \
+  --env="DATABASE_URL=postgresql+asyncpg://${DB}" --command -- python -m event_guardian.cli seed
+run k wait --for=jsonpath='{.status.phase}'=Succeeded pod/init-db --timeout=120s
+
+run helm upgrade --install ecg deploy/helm/event-contract-guardian \
+  --kube-context "$CTX" \
+  --set fullnameOverride=ecg \
+  --set backend.image.tag=chaos \
+  --set gateway.image.tag=chaos \
+  --set gateway.schemaRefreshInterval=2s \
+  --set postgres.host=postgres \
+  --set kafka.bootstrapServers=redpanda:9092 \
+  --wait --timeout 240s
+
+# ── 2. Start the event check and kill pods while it is working ────────────────
+run k run event-check --image=event-contract-guardian/backend:chaos --restart=Never \
+  --env="DATABASE_URL=postgresql+asyncpg://${DB}" \
+  --env="REDPANDA_BOOTSTRAP_SERVERS=redpanda:9092" \
+  --env="BACKEND_URL=http://ecg-backend:8000" \
+  --env="EVENTS=${EVENTS}" \
+  --command -- python scripts/chaos/event_check.py
+
+progress() { check_logs | sed -n "s|^$1 \([0-9]*\)/.*|\1|p" | tail -1; }
+
+# kill_during PHASE COMPONENT TOTAL: wait for a quarter of PHASE, kill every
+# COMPONENT pod, and make sure that the phase was still running afterwards.
+kill_during() {
+  local phase="$1" component="$2" total="$3" done_count=0
+  local selector="app.kubernetes.io/component=${component}"
+  log "Waiting for ${phase} to reach $((total / 4))/${total}..."
+  for _ in $(seq 1 600); do
+    done_count="$(progress "$phase")"
+    [ "${done_count:-0}" -ge $((total / 4)) ] && break
+    if check_logs | grep -qE '^(CHECK|Traceback)'; then break; fi
+    sleep 0.5
+  done
+  [ "${done_count:-0}" -ge $((total / 4)) ] || { check_logs | tail -20 | tee -a "$LOG"; fail "${phase} did not start"; }
+
+  log "KILL: all ${component} pods at ${phase} ${done_count}/${total}"
+  run k delete pod -l "$selector" --force --grace-period=0
+  done_count="$(progress "$phase")"
+  [ "$done_count" -lt "$total" ] || fail "${phase} finished before the kill, so this run proves nothing. Raise EVENTS."
+  log "${phase} was at ${done_count}/${total} after the kill"
+}
+
+kill_during INGEST gateway $((EVENTS * 2))
+kill_during REPLAY backend "$EVENTS"
+
+# ── 3. Read the result ────────────────────────────────────────────────────────
+log "Waiting for the event check to finish..."
+for _ in $(seq 1 600); do
+  phase="$(k get pod event-check -o jsonpath='{.status.phase}')"
+  case "$phase" in Succeeded | Failed) break ;; esac
+  sleep 1
+done
+check_logs | grep -vE '^(INGEST|REPLAY)' | tee -a "$LOG"
+run k get pods
+
+if [ "$phase" = Succeeded ] && check_logs | grep -qx 'CHECK PASS'; then
+  log "RESULT: PASS - every event was accounted for"
 else
-  log "Creating kind cluster '${CLUSTER_NAME}'..."
-  kind create cluster --name "${CLUSTER_NAME}" --wait 60s
+  fail "see the summary above"
 fi
-
-kubectl cluster-info --context "kind-${CLUSTER_NAME}" >> "$LOG_FILE" 2>&1
-kubectl config use-context "kind-${CLUSTER_NAME}"
-
-# ── 2. Deploy chart ───────────────────────────────────────────────────
-log "Deploying Helm chart (${CHART_DIR})..."
-if command -v helm &>/dev/null; then
-  helm upgrade --install "${RELEASE_NAME}" "${CHART_DIR}" \
-    --namespace "${NAMESPACE}" \
-    --set backend.replicaCount=1 \
-    --set gateway.replicaCount=1 \
-    --set redis.enabled=true \
-    --set postgres.host=host.docker.internal \
-    --wait --timeout 120s 2>&1 | tee -a "$LOG_FILE" || true
-else
-  log "helm not found — applying templates with kubectl..."
-  helm template "${RELEASE_NAME}" "${CHART_DIR}" | kubectl apply -n "${NAMESPACE}" -f - 2>&1 | tee -a "$LOG_FILE" || true
-fi
-
-log "Waiting for backend pods to become ready..."
-kubectl wait --for=condition=ready pod -l app.kubernetes.io/component=backend \
-  -n "${NAMESPACE}" --timeout=120s 2>&1 | tee -a "$LOG_FILE" || true
-
-log "Waiting for gateway pods to become ready..."
-kubectl wait --for=condition=ready pod -l app.kubernetes.io/component=gateway \
-  -n "${NAMESPACE}" --timeout=120s 2>&1 | tee -a "$LOG_FILE" || true
-
-# ── 3. Record baseline ────────────────────────────────────────────────
-BACKEND_POD=$(kubectl get pod -l app.kubernetes.io/component=backend \
-  -n "${NAMESPACE}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
-GATEWAY_POD=$(kubectl get pod -l app.kubernetes.io/component=gateway \
-  -n "${NAMESPACE}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
-
-log "Backend pod : ${BACKEND_POD:-<none>}"
-log "Gateway pod : ${GATEWAY_POD:-<none>}"
-
-BASELINE_QUARANTINE=0
-if [ -n "$BACKEND_POD" ]; then
-  BASELINE_QUARANTINE=$(kubectl exec "$BACKEND_POD" -n "${NAMESPACE}" -- \
-    wget -qO- http://localhost:8000/api/quarantine 2>/dev/null \
-    | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('items',[])))" 2>/dev/null || echo 0)
-fi
-log "Baseline quarantine count: ${BASELINE_QUARANTINE}"
-
-# ── 4. Start replay workload ──────────────────────────────────────────
-log "Starting replay workload (${REPLAY_EVENT_COUNT} events)..."
-
-REPLAY_JOB_YAML=$(cat <<'JOBEOF'
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: replay-workload
-spec:
-  backoffLimit: 2
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: replayer
-          image: curlimages/curl:8.7.1
-          command:
-            - sh
-            - -c
-            - |
-              for i in $(seq 1 ${REPLAY_COUNT:-50}); do
-                curl -sf -X POST "http://${BACKEND_SVC}:8000/api/quarantine/replay" \
-                  -H 'Content-Type: application/json' \
-                  -d '{"limit": 1}' || true
-                sleep 0.1
-              done
-              echo "Replay complete: sent ${REPLAY_COUNT:-50} replay requests"
-          env:
-            - name: REPLAY_COUNT
-              value: "REPLAY_EVENT_COUNT_PLACEHOLDER"
-            - name: BACKEND_SVC
-              value: "BACKEND_SVC_PLACEHOLDER"
-JOBEOF
-)
-
-BACKEND_SVC="${RELEASE_NAME}-event-contract-guardian-backend"
-REPLAY_JOB_YAML=$(echo "$REPLAY_JOB_YAML" \
-  | sed "s/REPLAY_EVENT_COUNT_PLACEHOLDER/${REPLAY_EVENT_COUNT}/" \
-  | sed "s/BACKEND_SVC_PLACEHOLDER/${BACKEND_SVC}/")
-
-echo "$REPLAY_JOB_YAML" | kubectl apply -n "${NAMESPACE}" -f - 2>&1 | tee -a "$LOG_FILE" || true
-
-log "Replay job submitted. Waiting 5s for it to start processing..."
-sleep 5
-
-# ── 5. Kill gateway pod mid-run ───────────────────────────────────────
-log "CHAOS: Force-deleting gateway pod..."
-kubectl delete pod -l app.kubernetes.io/component=gateway \
-  -n "${NAMESPACE}" --force --grace-period=0 2>&1 | tee -a "$LOG_FILE" || true
-
-log "Waiting for gateway pod to recover..."
-sleep 10
-kubectl wait --for=condition=ready pod -l app.kubernetes.io/component=gateway \
-  -n "${NAMESPACE}" --timeout=120s 2>&1 | tee -a "$LOG_FILE" || true
-
-NEW_GATEWAY_POD=$(kubectl get pod -l app.kubernetes.io/component=gateway \
-  -n "${NAMESPACE}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
-log "New gateway pod: ${NEW_GATEWAY_POD:-<none>}"
-
-# ── 6. Wait for replay job to finish ──────────────────────────────────
-log "Waiting for replay job to complete..."
-kubectl wait --for=condition=complete job/replay-workload \
-  -n "${NAMESPACE}" --timeout=180s 2>&1 | tee -a "$LOG_FILE" || true
-
-# ── 7. Assert no event loss ───────────────────────────────────────────
-FINAL_QUARANTINE=0
-if [ -n "$BACKEND_POD" ]; then
-  BACKEND_POD=$(kubectl get pod -l app.kubernetes.io/component=backend \
-    -n "${NAMESPACE}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
-  FINAL_QUARANTINE=$(kubectl exec "$BACKEND_POD" -n "${NAMESPACE}" -- \
-    wget -qO- http://localhost:8000/api/quarantine 2>/dev/null \
-    | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('items',[])))" 2>/dev/null || echo 0)
-fi
-
-log "Final quarantine count: ${FINAL_QUARANTINE}"
-log "Quarantine delta: $((FINAL_QUARANTINE - BASELINE_QUARANTINE))"
-
-REPLAY_LOGS=$(kubectl logs job/replay-workload -n "${NAMESPACE}" 2>/dev/null || echo "job not found")
-log "Replay job output:"
-echo "$REPLAY_LOGS" | tee -a "$LOG_FILE"
-
-# ── 8. Verdict ─────────────────────────────────────────────────────────
-GATEWAY_RESTARTS=$(kubectl get pod -l app.kubernetes.io/component=gateway \
-  -n "${NAMESPACE}" -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo "?")
-log "Gateway restart count: ${GATEWAY_RESTARTS}"
-
-if kubectl get pod -l app.kubernetes.io/component=gateway -n "${NAMESPACE}" \
-  -o jsonpath='{.items[0].status.phase}' 2>/dev/null | grep -q "Running"; then
-  log "RESULT: PASS — gateway recovered after forced kill"
-else
-  log "RESULT: FAIL — gateway did not recover"
-fi
-
-log "=== Chaos test complete ==="
-log "Full log: ${LOG_FILE}"

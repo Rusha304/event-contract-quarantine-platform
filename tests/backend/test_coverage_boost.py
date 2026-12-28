@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from event_guardian.cli import seed_data
 from event_guardian.reports.html_report import write_html_report
 from event_guardian.utils.json_utils import to_jsonable
-
 
 # ── Utility tests ──────────────────────────────────────────────────────
 

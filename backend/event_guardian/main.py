@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
@@ -21,6 +21,7 @@ from event_guardian.api.routes_quarantine import router as quarantine_router
 from event_guardian.api.routes_reports import router as reports_router
 from event_guardian.aws.cloudwatch_metrics import CloudWatchMetricsPublisher
 from event_guardian.config import get_settings
+from event_guardian.streaming.publisher import PublishError
 from event_guardian.utils.logging import configure_logging
 
 settings = get_settings()
@@ -47,6 +48,12 @@ app.include_router(consumers_router)
 app.include_router(reports_router)
 app.include_router(aws_router)
 app.include_router(dashboard_router)
+
+
+@app.exception_handler(PublishError)
+async def publish_failed(_: Request, exc: PublishError) -> JSONResponse:
+    """The event was not delivered. 503 tells the caller that it is safe to retry."""
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.get("/health")
