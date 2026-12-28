@@ -33,6 +33,7 @@ else:
     _TESTCONTAINERS_STARTED = False
     os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./tests_event_guardian.db")
 
+os.environ["APP_ENV"] = "test"
 os.environ.setdefault("REPORTS_DIR", "tests_reports")
 os.environ.setdefault("AWS_ENABLED", "true")
 os.environ.setdefault("AWS_LOCALSTACK", "true")
