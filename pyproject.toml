@@ -9,7 +9,7 @@ description = "Production-style event contract registry and quarantine platform"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
-authors = [{ name = "Cursor" }]
+authors = [{ name = "Rusha Mistry" }]
 dependencies = [
   "aiokafka>=0.10.0",
   "aiosqlite>=0.20.0",
