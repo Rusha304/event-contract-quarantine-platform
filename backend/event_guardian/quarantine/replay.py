@@ -12,8 +12,8 @@ from event_guardian.contracts.registry import ContractRegistryService
 from event_guardian.quarantine.status import FIXED, REPLAYED
 from event_guardian.redis_client import redis_get_safe, redis_set_safe
 from event_guardian.storage.repository import Repository
-from event_guardian.streaming.publisher import RedpandaPublisher
-from event_guardian.streaming.topics import replay_topic_name, valid_topic_name
+from event_guardian.streaming.publisher import PublishError, RedpandaPublisher
+from event_guardian.streaming.topics import valid_topic_name
 from event_guardian.utils.time import utc_now
 from event_guardian.validation.engine import ValidationEngine
 
@@ -103,6 +103,13 @@ class ReplayService:
     async def replay(
         self, quarantine_id: str, corrected_payload: dict[str, Any]
     ) -> dict[str, Any]:
+        """Send a corrected event back to Kafka.
+
+        The event is marked as replayed only after Kafka confirms it. If the
+        process dies before that, the event is still in quarantine and the replay
+        can be tried again. If it dies between the confirmation and the commit,
+        the retry sends the event a second time with the same ``event-id``.
+        """
         dup = await self._check_idempotent(quarantine_id, corrected_payload)
         if dup is not None:
             return dup
@@ -111,20 +118,56 @@ class ReplayService:
         if not validation["valid"]:
             raise ValueError("Corrected payload is still invalid and cannot be replayed.")
 
-        item = await self.repository.get_quarantined_event(quarantine_id)
+        item = await self.repository.lock_quarantined_event(quarantine_id)
         if item is None:
             raise ValueError("Quarantine record not found")
 
-        current_version = validation["validated_against_version"]
+        # Another request may have finished this replay while we waited for the lock.
+        dup = await self._check_idempotent(quarantine_id, corrected_payload)
+        if dup is not None:
+            await self.session.commit()  # release the lock
+            return dup
 
+        key = _dedup_key(quarantine_id, _payload_hash(corrected_payload))
         payload = {
             "event_type": item.event_type,
-            "event_version": current_version,
+            "event_version": validation["validated_against_version"],
             "producer": item.producer,
             "payload": corrected_payload,
         }
-        await self.publisher.publish(valid_topic_name(item.event_type), payload)
+        try:
+            await self.publisher.publish(
+                valid_topic_name(item.event_type), payload, required=True, event_id=key
+            )
+        except PublishError:
+            await self.session.rollback()  # release the lock; the event stays in quarantine
+            raise
 
+        now = utc_now()
+        previous_status = item.status
+        item.status = REPLAYED
+        item.replayed_at = now
+        replay_job = await self.repository.complete_replay(
+            item,
+            replay_job={
+                "quarantine_id": quarantine_id,
+                "status": "replayed",
+                "corrected_payload_json": corrected_payload,
+                "replay_topic": valid_topic_name(item.event_type),
+                "replayed_at": now,
+                "error_message": None,
+            },
+            audit_log={
+                "actor": "system",
+                "action": "quarantine_replayed",
+                "resource_type": "quarantine",
+                "resource_id": quarantine_id,
+                "before_json": {"status": previous_status},
+                "after_json": {"status": REPLAYED},
+            },
+        )
+
+        # The replay is saved. Everything below is notification and caching.
         replay_message_id = self.sqs.send_replay_event(
             {
                 "quarantine_id": quarantine_id,
@@ -132,33 +175,6 @@ class ReplayService:
                 "producer": item.producer,
             }
         )
-
-        item.status = REPLAYED
-        item.replayed_at = utc_now()
-        await self.repository.update_quarantine(item)
-
-        replay_job = await self.repository.create_replay_job(
-            {
-                "quarantine_id": quarantine_id,
-                "status": "replayed",
-                "corrected_payload_json": corrected_payload,
-                "replay_topic": replay_topic_name(),
-                "replayed_at": utc_now(),
-                "error_message": None,
-            }
-        )
-
-        await self.repository.create_audit_log(
-            {
-                "actor": "system",
-                "action": "quarantine_replayed",
-                "resource_type": "quarantine",
-                "resource_id": quarantine_id,
-                "before_json": {"status": FIXED},
-                "after_json": {"status": REPLAYED},
-            }
-        )
-
         self.metrics.publish_metric(
             "EventsReplayed",
             1,
@@ -168,9 +184,6 @@ class ReplayService:
                 "Producer": item.producer,
             },
         )
-
-        ph = _payload_hash(corrected_payload)
-        key = _dedup_key(quarantine_id, ph)
 
         result: dict[str, Any] = {
             "quarantine_id": quarantine_id,

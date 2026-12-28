@@ -204,9 +204,12 @@ make test
 make frontend-test
 make test-all
 make smoke-test
+make chaos-pod-kill
 ```
 
 `make smoke-test` verifies the end-to-end local flow with live infrastructure when Docker services are available.
+
+`make chaos-pod-kill` starts the platform on a local Kubernetes cluster (kind), kills pods during ingest and replay, and fails if any event is missing. It needs Docker, kind, kubectl, and helm. It also runs on GitHub under Actions, "pod-kill test", which keeps the log of each run.
 
 ## Docker Services
 

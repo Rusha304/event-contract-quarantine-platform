@@ -21,7 +21,9 @@ class S3ReportStorage:
         try:
             self.client.head_bucket(Bucket=bucket)
         except Exception:
-            create_kwargs = {"Bucket": bucket}
+            if not self.settings.aws_localstack:
+                raise  # Terraform creates the bucket on real AWS
+            create_kwargs: dict = {"Bucket": bucket}
             if self.settings.aws_region != "us-east-1":
                 create_kwargs["CreateBucketConfiguration"] = {"LocationConstraint": self.settings.aws_region}
             self.client.create_bucket(**create_kwargs)

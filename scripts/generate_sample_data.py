@@ -286,7 +286,7 @@ def main() -> None:
     write_json(invalid_events / "inventory_reserved_missing_sku.json", {k: v for k, v in inventory_valid.items() if k != "sku"})
     write_json(invalid_events / "unknown_event_version.json", {**order_valid, "event_version": "9.9"})
 
-    producers = {
+    producers: dict[str, dict] = {
         "order_service.yaml": {"name": "order-service", "owner_team": "orders", "service_tier": "tier-1", "description": "Produces order lifecycle events."},
         "payment_service.yaml": {"name": "payment-service", "owner_team": "payments", "service_tier": "tier-1", "description": "Produces payment settlement events."},
         "user_service.yaml": {"name": "user-service", "owner_team": "identity", "service_tier": "tier-1", "description": "Produces user identity events."},
@@ -296,7 +296,7 @@ def main() -> None:
     for filename, payload in producers.items():
         write_yaml(producers_dir / filename, payload)
 
-    consumers = {
+    consumers: dict[str, dict] = {
         "analytics_service.yaml": {
             "name": "analytics-service", "owner_team": "data-platform", "criticality": "high", "description": "Builds dashboards.",
             "consumed_events": [{"event_type": "order_created"}, {"event_type": "payment_completed"}, {"event_type": "user_registered"}],
@@ -331,7 +331,7 @@ def main() -> None:
     for filename, payload in consumers.items():
         write_yaml(consumers_dir / filename, payload)
 
-    scenarios = {
+    scenarios: dict[str, dict] = {
         "healthy_day.yaml": {"events": [
             {"producer": "order-service", "file": "examples/events/valid/order_created_valid.json"},
             {"producer": "payment-service", "file": "examples/events/valid/payment_completed_valid.json"},

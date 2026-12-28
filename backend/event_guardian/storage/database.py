@@ -8,12 +8,20 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from event_guardian.config import get_settings
 from event_guardian.storage.models import Base
 
 settings = get_settings()
-engine: AsyncEngine = create_async_engine(settings.database_url, future=True, echo=False)
+# Each test runs in its own event loop, and asyncpg connections cannot move between
+# loops, so tests must not reuse pooled connections.
+engine: AsyncEngine = create_async_engine(
+    settings.database_url,
+    future=True,
+    echo=False,
+    **({"poolclass": NullPool} if settings.app_env == "test" else {}),
+)
 AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

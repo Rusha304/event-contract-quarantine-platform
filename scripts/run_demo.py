@@ -12,8 +12,8 @@ try:
     from scripts.generate_sample_data import main as generate_data
     from scripts.init_localstack import main as init_localstack
 except ModuleNotFoundError:  # pragma: no cover - direct script execution path
-    from generate_sample_data import main as generate_data
-    from init_localstack import main as init_localstack
+    from generate_sample_data import main as generate_data  # type: ignore[no-redef]
+    from init_localstack import main as init_localstack  # type: ignore[no-redef]
 
 
 def main() -> None:
